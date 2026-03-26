@@ -106,7 +106,7 @@
     border-radius: 16px;
     padding: 48px 32px;
     text-align: center;
-    cursor: pointer;
+    cursor: default;
     transition: all 0.25s ease;
     background: var(--surface);
     position: relative;
@@ -169,6 +169,61 @@
   .btn-browse:hover {
     background: var(--accent);
     color: var(--bg);
+  }
+
+  .url-input-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    margin-top: 24px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .url-input-group {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .url-input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .url-input:focus {
+    border-color: var(--accent);
+  }
+
+  .url-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    max-width: 400px;
+  }
+
+  .url-divider-line {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .url-divider-text {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 1px;
   }
 
   #fileInput { display: none; }
@@ -567,9 +622,29 @@
     <span class="drop-icon">📂</span>
     <div class="drop-title">Drop your GeoJSON file here</div>
     <div class="drop-sub">Supports .geojson and .json — all processing is done entirely in your browser</div>
-    <button class="btn-browse" onclick="document.getElementById('fileInput').click()">
-      Browse Files
-    </button>
+    
+    <div class="url-input-container">
+      <button class="btn-browse" onclick="document.getElementById('fileInput').click()">
+        Browse Files
+      </button>
+
+      <div class="url-divider">
+        <div class="url-divider-line"></div>
+        <span class="url-divider-text">OR ENTER URL</span>
+        <div class="url-divider-line"></div>
+      </div>
+
+      <div class="url-input-group">
+        <input type="text" id="urlInput" placeholder="https://example.com/data.geojson" class="url-input" onkeydown="if(event.key === 'Enter') fetchFromUrl()">
+        <button class="btn-browse" onclick="fetchFromUrl()">
+          Fetch URL
+        </button>
+      </div>
+      <div style="font-size: 10px; color: var(--text-muted); margin-top: -8px;">
+        Note: The URL must support CORS for browser-side fetching.
+      </div>
+    </div>
+    
     <input type="file" id="fileInput" accept=".geojson,.json">
   </div>
 
@@ -702,6 +777,50 @@ function readFile(file) {
     }
   };
   reader.readAsText(file);
+}
+
+async function fetchFromUrl() {
+  const urlInput = document.getElementById('urlInput');
+  const url = urlInput.value.trim();
+  if (!url) {
+    showToast('Please enter a URL', 'error');
+    return;
+  }
+
+  try {
+    showToast('Fetching GeoJSON...', 'success');
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    
+    const data = await response.json();
+    
+    if (!data.type || (data.type !== 'FeatureCollection' && data.type !== 'Feature')) {
+      throw new Error('Not a valid GeoJSON');
+    }
+
+    geoData = data;
+    if (geoData.type === 'Feature') {
+      geoData = { type: 'FeatureCollection', features: [geoData] };
+    }
+
+    // Attempt to extract filename from URL
+    try {
+      const u = new URL(url);
+      const name = u.pathname.split('/').pop() || 'remote-data';
+      baseFileName = name.replace(/\.(geojson|json)$/i, '');
+      document.getElementById('fileName').textContent = name;
+    } catch(e) {
+      baseFileName = 'remote-data';
+      document.getElementById('fileName').textContent = 'Remote Data';
+    }
+
+    initUI();
+    showToast('✓ Data loaded from URL', 'success');
+    urlInput.value = ''; // Clear input on success
+  } catch (err) {
+    showToast('Fetch failed: ' + err.message, 'error');
+    console.error(err);
+  }
 }
 
 function initUI() {
