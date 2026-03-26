@@ -630,7 +630,29 @@
 
   /* Leaflet override */
   .leaflet-container { background: #141821 !important; }
-  .leaflet-tile { filter: brightness(0.5) saturate(0.4) hue-rotate(200deg); }
+  .dark-tile-filter { filter: brightness(0.5) saturate(0.4) hue-rotate(200deg); }
+
+  /* Custom Layer Control Styling */
+  .leaflet-control-layers {
+    background: var(--surface2) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--text) !important;
+    border-radius: 8px !important;
+    font-family: 'Syne', sans-serif !important;
+    font-size: 12px !important;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+  }
+  .leaflet-control-layers-expanded {
+    padding: 10px 14px !important;
+  }
+  .leaflet-control-layers-base label {
+    margin-bottom: 6px !important;
+    cursor: pointer !important;
+  }
+  .leaflet-control-layers-selector {
+    margin-right: 8px !important;
+    accent-color: var(--accent) !important;
+  }
 </style>
 </head>
 <body>
@@ -654,7 +676,7 @@
     <span class="drop-icon">📂</span>
     <div class="drop-title">Drop your GeoJSON file here</div>
     <div class="drop-sub">Supports .geojson and .json — all processing is done entirely in your browser</div>
-
+    
     <div class="url-input-container">
       <button class="btn-browse" onclick="document.getElementById('fileInput').click()">
         Browse Files
@@ -698,7 +720,7 @@
         Note: The URL must support CORS for browser-side fetching.
       </div>
     </div>
-
+    
     <input type="file" id="fileInput" accept=".geojson,.json">
   </div>
 
@@ -789,36 +811,36 @@ const SPC_LAYERS = [
   { name: "Day 1 Categorical Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.lyr.geojson" },
   { name: "Day 1 Tornado No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson" },
   { name: "Day 1 Tornado Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_torn.lyr.geojson" },
-  { name: "Day 1 Tornado Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigtorn.nolyr.geojson" },
-  { name: "Day 1 Tornado Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigtorn.lyr.geojson" },
+  { name: "Day 1 Significant Tornado No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigtorn.nolyr.geojson" },
+  { name: "Day 1 Significant Tornado Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigtorn.lyr.geojson" },
   { name: "Day 1 Hail No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_hail.nolyr.geojson" },
   { name: "Day 1 Hail Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_hail.lyr.geojson" },
-  { name: "Day 1 Hail Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cighail.nolyr.geojson" },
-  { name: "Day 1 Hail Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cighail.lyr.geojson" },
+  { name: "Day 1 Significant Hail No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cighail.nolyr.geojson" },
+  { name: "Day 1 Significant Hail Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cighail.lyr.geojson" },
   { name: "Day 1 Wind No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_wind.nolyr.geojson" },
   { name: "Day 1 Wind Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_wind.lyr.geojson" },
-  { name: "Day 1 Wind Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigwind.nolyr.geojson" },
-  { name: "Day 1 Wind Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigwind.lyr.geojson" },
+  { name: "Day 1 Significant Wind No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigwind.nolyr.geojson" },
+  { name: "Day 1 Significant Wind Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day1otlk_cigwind.lyr.geojson" },
   { name: "Day 2 Categorical No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cat.nolyr.geojson" },
   { name: "Day 2 Categorical Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cat.lyr.geojson" },
   { name: "Day 2 Tornado No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_torn.nolyr.geojson" },
   { name: "Day 2 Tornado Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_torn.lyr.geojson" },
-  { name: "Day 2 Tornado Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigtorn.nolyr.geojson" },
-  { name: "Day 2 Tornado Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigtorn.lyr.geojson" },
+  { name: "Day 2 Significant Tornado No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigtorn.nolyr.geojson" },
+  { name: "Day 2 Significant Tornado Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigtorn.lyr.geojson" },
   { name: "Day 2 Hail No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_hail.nolyr.geojson" },
   { name: "Day 2 Hail Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_hail.lyr.geojson" },
-  { name: "Day 2 Hail Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cighail.nolyr.geojson" },
-  { name: "Day 2 Hail Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cighail.lyr.geojson" },
+  { name: "Day 2 Significant Hail No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cighail.nolyr.geojson" },
+  { name: "Day 2 Significant Hail Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cighail.lyr.geojson" },
   { name: "Day 2 Wind No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_wind.nolyr.geojson" },
   { name: "Day 2 Wind Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_wind.lyr.geojson" },
-  { name: "Day 2 Wind Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigwind.nolyr.geojson" },
-  { name: "Day 2 Wind Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigwind.lyr.geojson" },
+  { name: "Day 2 Significant Wind No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigwind.nolyr.geojson" },
+  { name: "Day 2 Significant Wind Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day2otlk_cigwind.lyr.geojson" },
   { name: "Day 3 Categorical No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cat.nolyr.geojson" },
   { name: "Day 3 Categorical Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cat.lyr.geojson" },
   { name: "Day 3 Probabilistic No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_prob.nolyr.geojson" },
   { name: "Day 3 Probabilistic Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_prob.lyr.geojson" },
-  { name: "Day 3 Probabilistic Conditional Intensity Groups No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cigprob.nolyr.geojson" },
-  { name: "Day 3 Probabilistic Conditional Intensity Groups Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cigprob.lyr.geojson" },
+  { name: "Day 3 Significant Probabilistic No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cigprob.nolyr.geojson" },
+  { name: "Day 3 Significant Probabilistic Layered GeoJSON", url: "https://www.spc.noaa.gov/products/outlook/day3otlk_cigprob.lyr.geojson" },
   { name: "Day 4 Probabilistic No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/exper/day4-8/day4prob.nolyr.geojson" },
   { name: "Day 4 Probabilistic Layered GeoJSON", url: "https://www.spc.noaa.gov/products/exper/day4-8/day4prob.lyr.geojson" },
   { name: "Day 5 Probabilistic No Layered GeoJSON", url: "https://www.spc.noaa.gov/products/exper/day4-8/day5prob.nolyr.geojson" },
@@ -910,7 +932,7 @@ function populateSPCLayers() {
     const opt = document.createElement('option');
     opt.value = layer.url;
     opt.textContent = layer.name;
-
+    
     if (layer.name.includes('FireWX')) {
       fireSelect.appendChild(opt);
     } else {
@@ -923,7 +945,7 @@ async function fetchFromSPCLayer(sourceId) {
   const select = document.getElementById(sourceId);
   const url = select.value;
   if (!url) return;
-
+  
   // Clear other select
   const otherId = (sourceId === 'spcSevereSelect') ? 'spcFireSelect' : 'spcSevereSelect';
   document.getElementById(otherId).value = "";
@@ -986,9 +1008,9 @@ async function fetchFromUrl() {
     showToast('Fetching GeoJSON...', 'success');
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
+    
     const data = await response.json();
-
+    
     if (!data.type || (data.type !== 'FeatureCollection' && data.type !== 'Feature')) {
       throw new Error('Not a valid GeoJSON');
     }
@@ -1037,10 +1059,33 @@ function initUI() {
 // ════════════════════════════════════════════════
 function renderMap() {
   if (!mapInstance) {
-    mapInstance = L.map('map', { zoomControl: true, attributionControl: false });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OSM', maxZoom: 19
-    }).addTo(mapInstance);
+    mapInstance = L.map('map', { 
+      zoomControl: true, 
+      attributionControl: false,
+      maxZoom: 19
+    });
+
+    const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OSM',
+      className: 'dark-tile-filter'
+    });
+
+    const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: '© Esri Satellite'
+    });
+
+    const terrain = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: '© Esri Topo'
+    });
+
+    const baseMaps = {
+      "Streets (Dark)": streets,
+      "Satellite": satellite,
+      "Terrain": terrain
+    };
+
+    streets.addTo(mapInstance);
+    L.control.layers(baseMaps, null, { collapsed: true, position: 'topright' }).addTo(mapInstance);
   }
 
   // Clear existing layers
@@ -1390,7 +1435,7 @@ function buildKML() {
     const styleId = styleMap[key];
 
     const name = p.LABEL2 || p.name || p.NAME || p.label || p.LABEL || ('Feature ' + (fi+1));
-
+    
     // Extended data for ALL properties
     const extData = Object.entries(p).map(([k, v]) =>
       `      <Data name="${escapeXml(k)}"><value>${escapeXml(String(v))}</value></Data>`
