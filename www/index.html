@@ -667,8 +667,18 @@
       </div>
 
       <div class="spc-input-group">
-        <select id="spcSelect" class="spc-select" onchange="fetchFromSPCLayer()">
-          <option value="">Select SPC Outlook/Fire Layer...</option>
+        <div style="text-align: left; margin-bottom: 4px;">
+          <label style="font-size: 11px; color: var(--text-dim); font-weight: 700; letter-spacing: 0.5px;">SEVERE WEATHER OUTLOOKS</label>
+        </div>
+        <select id="spcSevereSelect" class="spc-select" onchange="fetchFromSPCLayer('spcSevereSelect')" style="margin-bottom: 12px;">
+          <option value="">Select Severe Outlook...</option>
+        </select>
+
+        <div style="text-align: left; margin-bottom: 4px;">
+          <label style="font-size: 11px; color: var(--text-dim); font-weight: 700; letter-spacing: 0.5px;">FIRE WEATHER OUTLOOKS</label>
+        </div>
+        <select id="spcFireSelect" class="spc-select" onchange="fetchFromSPCLayer('spcFireSelect')">
+          <option value="">Select Fire Weather Outlook...</option>
         </select>
       </div>
 
@@ -893,20 +903,31 @@ const fileInput = document.getElementById('fileInput');
 window.addEventListener('DOMContentLoaded', populateSPCLayers);
 
 function populateSPCLayers() {
-  const select = document.getElementById('spcSelect');
+  const severeSelect = document.getElementById('spcSevereSelect');
+  const fireSelect = document.getElementById('spcFireSelect');
+
   SPC_LAYERS.forEach(layer => {
     const opt = document.createElement('option');
     opt.value = layer.url;
     opt.textContent = layer.name;
-    select.appendChild(opt);
+    
+    if (layer.name.includes('FireWX')) {
+      fireSelect.appendChild(opt);
+    } else {
+      severeSelect.appendChild(opt);
+    }
   });
 }
 
-async function fetchFromSPCLayer() {
-  const select = document.getElementById('spcSelect');
+async function fetchFromSPCLayer(sourceId) {
+  const select = document.getElementById(sourceId);
   const url = select.value;
   if (!url) return;
   
+  // Clear other select
+  const otherId = (sourceId === 'spcSevereSelect') ? 'spcFireSelect' : 'spcSevereSelect';
+  document.getElementById(otherId).value = "";
+
   // Use existing fetch logic
   document.getElementById('urlInput').value = url;
   await fetchFromUrl();
