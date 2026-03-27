@@ -496,8 +496,12 @@
 
   .export-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 0;
+  }
+
+  @media (max-width: 900px) {
+    .export-grid { grid-template-columns: repeat(2, 1fr); }
   }
 
   @media (max-width: 640px) {
@@ -591,10 +595,22 @@
     border-color: var(--shp-col);
   }
 
+  .btn-geojson {
+    background: rgba(127,255,107,0.08);
+    color: var(--accent3);
+    border: 1.5px solid rgba(127,255,107,0.25);
+  }
+  .btn-geojson:not(:disabled):hover {
+    background: var(--accent3);
+    color: var(--bg);
+    border-color: var(--accent3);
+  }
+
   /* Colors */
   .c-kml { color: var(--kml-col); }
   .c-kmz { color: var(--kmz-col); }
   .c-shp { color: var(--shp-col); }
+  .c-geojson { color: var(--accent3); }
 
   /* Toast */
   .toast {
@@ -1051,6 +1067,15 @@
         <div class="export-desc">ESRI Shapefile (.zip with .shp, .dbf, .shx, .prj). Industry-standard vector format. All properties written to the .dbf attribute table.</div>
         <button class="btn-export btn-shp" id="btnShp" disabled onclick="exportShapefile()">
           ↓ Export Shapefile
+        </button>
+      </div>
+
+      <div class="export-option">
+        <div class="export-type-label c-geojson">Format</div>
+        <div class="export-name c-geojson">GeoJSON</div>
+        <div class="export-desc">RFC 7946 Standard. Lightweight JSON format. Preserves all attributes and applies your custom renames. Compatible with all web and GIS platforms.</div>
+        <button class="btn-export btn-geojson" id="btnGeoJson" disabled onclick="exportGeoJSON()">
+          ↓ Export GeoJSON
         </button>
       </div>
     </div>
@@ -1539,6 +1564,7 @@ function initUI() {
   document.getElementById('btnKml').disabled = false;
   document.getElementById('btnKmz').disabled = false;
   document.getElementById('btnShp').disabled = false;
+  document.getElementById('btnGeoJson').disabled = false;
 
   const count = active.data.features.length;
   document.getElementById('featureCount').textContent = count + ' feature' + (count !== 1 ? 's' : '');
@@ -2207,6 +2233,34 @@ async function exportKMZ() {
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     downloadBlob(blob, baseFileName + '.kmz');
     showToast('✓ KMZ exported successfully', 'success');
+  } catch(e) {
+    showToast('Export failed: ' + e.message, 'error');
+  }
+}
+
+async function exportGeoJSON() {
+  const exportData = getExportData();
+  if (!exportData) return;
+
+  try {
+    // Clone features to avoid modifying in-memory state during export
+    const features = exportData.features.map(f => {
+      const newProps = {};
+      Object.entries(f.properties || {}).forEach(([k, v]) => {
+        const renamed = exportData.attributeMap[k] || k;
+        newProps[renamed] = v;
+      });
+      return { ...f, properties: newProps };
+    });
+
+    const collection = {
+      type: 'FeatureCollection',
+      features: features
+    };
+
+    const json = JSON.stringify(collection, null, 2);
+    download(json, baseFileName + '.geojson', 'application/geo+json');
+    showToast('✓ GeoJSON exported successfully', 'success');
   } catch(e) {
     showToast('Export failed: ' + e.message, 'error');
   }
