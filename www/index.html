@@ -746,6 +746,46 @@
   .layer-action-btn:hover { color: var(--text); }
   .layer-action-btn.toggle-off { color: var(--text-muted); }
   .layer-action-btn.btn-remove:hover { color: #ff4444; }
+
+  /* Feature Filter & Stats Styling */
+  .filter-container {
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .feature-search {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 8px 12px;
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .feature-search:focus { border-color: var(--accent); }
+  
+  .stats-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .stat-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .stat-badge b { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -845,6 +885,10 @@
           <span class="card-title">Features</span>
         </div>
         <div class="card-body" style="padding:10px 12px">
+          <div class="filter-container">
+            <input type="text" id="featureSearch" class="feature-search" placeholder="Search features by name or property..." oninput="onFeatureSearch(this.value)">
+            <div id="featureStats" class="stats-row"></div>
+          </div>
           <div class="feature-list" id="featureList"></div>
         </div>
       </div>
@@ -912,6 +956,7 @@ let activeLayerId = null;
 let mapInstance = null;
 let selectedIdx = -1;
 let baseFileName = 'export';
+let featureFilterText = "";
 
 // Helper to get active layer
 function getActiveLayer() {
@@ -1210,8 +1255,13 @@ function updateLayersManager() {
 function selectLayer(id) {
   activeLayerId = id;
   selectedIdx = -1;
+  featureFilterText = "";
+  const searchInput = document.getElementById('featureSearch');
+  if (searchInput) searchInput.value = "";
+  
   updateLayersManager();
   renderFeatureList();
+  updateFeatureStats();
   renderPropsPanel(-1); // Clear props
 }
 
@@ -1265,6 +1315,7 @@ function initUI() {
   document.getElementById('featureCount').textContent = count + ' feature' + (count !== 1 ? 's' : '');
 
   renderFeatureList();
+  updateFeatureStats();
 }
 
 // ════════════════════════════════════════════════
@@ -1385,6 +1436,31 @@ function populateLeafletGroup(layerObj) {
   });
 }
 
+function onFeatureSearch(val) {
+  featureFilterText = val.toLowerCase();
+  renderFeatureList();
+}
+
+function updateFeatureStats() {
+  const active = getActiveLayer();
+  const container = document.getElementById('featureStats');
+  if (!active || !container) return;
+
+  let counts = { point: 0, line: 0, poly: 0 };
+  active.data.features.forEach(f => {
+    const type = f.geometry ? f.geometry.type : '';
+    if (type.includes('Point')) counts.point++;
+    else if (type.includes('Line') || type.includes('String')) counts.line++;
+    else if (type.includes('Polygon')) counts.poly++;
+  });
+
+  container.innerHTML = `
+    <div class="stat-badge">Points: <b>${counts.point}</b></div>
+    <div class="stat-badge">Lines: <b>${counts.line}</b></div>
+    <div class="stat-badge">Polygons: <b>${counts.poly}</b></div>
+  `;
+}
+
 function renderFeatureList() {
   const active = getActiveLayer();
   const list = document.getElementById('featureList');
@@ -1392,14 +1468,24 @@ function renderFeatureList() {
 
   if (!active) return;
 
+  let shownCount = 0;
   active.data.features.forEach((feature, idx) => {
     const props = feature.properties || {};
     const label = props.LABEL2 || props.name || props.NAME || props.label || props.LABEL || ('Feature ' + (idx + 1));
+    
+    // Filter logic
+    if (featureFilterText) {
+      const matchLabel = String(label).toLowerCase().includes(featureFilterText);
+      const matchProps = Object.values(props).some(v => String(v).toLowerCase().includes(featureFilterText));
+      if (!matchLabel && !matchProps) return;
+    }
+
+    shownCount++;
     const fillColor = props.fill || props.fillColor || props['fill-color'] || '#888';
     const geomType = feature.geometry ? feature.geometry.type : 'Unknown';
 
     const item = document.createElement('div');
-    item.className = 'feature-item';
+    item.className = 'feature-item' + (idx === selectedIdx ? ' selected' : '');
     item.dataset.idx = idx;
     item.innerHTML = `
       <div class="f-dot" style="background:${fillColor}"></div>
@@ -1409,6 +1495,10 @@ function renderFeatureList() {
     item.addEventListener('click', () => selectFeature(idx));
     list.appendChild(item);
   });
+
+  if (shownCount === 0 && active.data.features.length > 0) {
+    list.innerHTML = '<div class="empty-state"><p>No features match your search</p></div>';
+  }
 }
 
 function isColorKey(k, v) {
