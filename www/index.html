@@ -11,6 +11,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://unpkg.com/shpjs@latest/dist/shp.js"></script>
+<script src="https://unpkg.com/@tmcw/togeojson@latest/dist/togeojson.umd.js"></script>
 
 <style>
   :root {
@@ -894,8 +896,8 @@
   <!-- Drop Zone -->
   <div class="drop-zone" id="dropZone">
     <span class="drop-icon">📂</span>
-    <div class="drop-title">Drop your GeoJSON file here</div>
-    <div class="drop-sub">Supports .geojson and .json — all processing is done entirely in your browser</div>
+    <div class="drop-title">Drop your GeoJSON, Shapefile (.zip), or KML/KMZ here</div>
+    <div class="drop-sub">Supports .geojson, .json, .zip, .kml, .kmz — all processing is done entirely in your browser</div>
     
     <div class="url-input-container">
       <button class="btn-browse" onclick="document.getElementById('fileInput').click()">
@@ -941,7 +943,7 @@
       </div>
     </div>
     
-    <input type="file" id="fileInput" accept=".geojson,.json">
+    <input type="file" id="fileInput" accept=".geojson,.json,.zip,.kml,.kmz">
   </div>
 
   <!-- Main Grid: Map + Sidebar -->
@@ -1271,29 +1273,68 @@ fileInput.addEventListener('change', e => {
 });
 
 function readFile(file) {
-  if (!file.name.match(/\.(geojson|json)$/i)) {
-    showToast('Please provide a .geojson or .json file', 'error');
-    return;
-  }
   const name = file.name;
+  const ext = name.split('.').pop().toLowerCase();
 
   const reader = new FileReader();
-  reader.onload = e => {
+  
+  reader.onload = async e => {
     try {
-      let data = JSON.parse(e.target.result);
-      if (!data.type || (data.type !== 'FeatureCollection' && data.type !== 'Feature')) {
-        throw new Error('Not a valid GeoJSON');
+      let geoData = null;
+
+      if (ext === 'geojson' || ext === 'json') {
+        const text = e.target.result;
+        geoData = JSON.parse(text);
+      } 
+      else if (ext === 'kml') {
+        const text = e.target.result;
+        const kml = new DOMParser().parseFromString(text, "text/xml");
+        geoData = toGeoJSON.kml(kml);
       }
+      else if (ext === 'kmz') {
+        const buffer = e.target.result;
+        const zip = await JSZip.loadAsync(buffer);
+        const kmlFile = Object.keys(zip.files).find(f => f.endsWith('.kml'));
+        if (!kmlFile) throw new Error('No KML file found in KMZ');
+        const kmlText = await zip.files[kmlFile].async('string');
+        const kml = new DOMParser().parseFromString(kmlText, "text/xml");
+        geoData = toGeoJSON.kml(kml);
+      }
+      else if (ext === 'zip') {
+        const buffer = e.target.result;
+        // shp() can take an arraybuffer of a zip
+        geoData = await shp(buffer);
+        // shpjs might return an array if multiple layers are in zip
+        if (Array.isArray(geoData)) {
+          geoData = { type: 'FeatureCollection', features: geoData.flatMap(g => g.features) };
+        }
+      }
+      else {
+        throw new Error('Unsupported file extension');
+      }
+
+      if (!geoData || (!geoData.type && !geoData.features)) {
+        throw new Error('Could not parse valid geographical data');
+      }
+
       // Normalize to FeatureCollection
-      if (data.type === 'Feature') {
-        data = { type: 'FeatureCollection', features: [data] };
+      if (geoData.type === 'Feature') {
+        geoData = { type: 'FeatureCollection', features: [geoData] };
       }
-      addLayer(name, data);
+
+      addLayer(name, geoData);
+      showToast(`✓ ${ext.toUpperCase()} loaded successfully`, 'success');
     } catch (err) {
-      showToast('Invalid GeoJSON: ' + err.message, 'error');
+      showToast('Error parsing file: ' + err.message, 'error');
+      console.error(err);
     }
   };
-  reader.readAsText(file);
+
+  if (ext === 'geojson' || ext === 'json' || ext === 'kml') {
+    reader.readAsText(file);
+  } else {
+    reader.readAsArrayBuffer(file);
+  }
 }
 
 async function fetchFromUrl() {
@@ -1304,19 +1345,47 @@ async function fetchFromUrl() {
     return;
   }
 
+  const ext = url.split('?')[0].split('.').pop().toLowerCase();
+
   try {
-    showToast('Fetching GeoJSON...', 'success');
+    showToast('Fetching data...', 'success');
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
     
-    const data = await response.json();
-    
-    if (!data.type || (data.type !== 'FeatureCollection' && data.type !== 'Feature')) {
-      throw new Error('Not a valid GeoJSON');
+    let geoData = null;
+
+    if (ext === 'geojson' || ext === 'json' || (!['kml','kmz','zip'].includes(ext))) {
+      // Default to JSON if unknown or geojson/json
+      geoData = await response.json();
+    } 
+    else if (ext === 'kml') {
+      const text = await response.text();
+      const kml = new DOMParser().parseFromString(text, "text/xml");
+      geoData = toGeoJSON.kml(kml);
+    }
+    else if (ext === 'kmz') {
+      const buffer = await response.arrayBuffer();
+      const zip = await JSZip.loadAsync(buffer);
+      const kmlFile = Object.keys(zip.files).find(f => f.endsWith('.kml'));
+      if (!kmlFile) throw new Error('No KML file found in KMZ');
+      const kmlText = await zip.files[kmlFile].async('string');
+      const kml = new DOMParser().parseFromString(kmlText, "text/xml");
+      geoData = toGeoJSON.kml(kml);
+    }
+    else if (ext === 'zip') {
+      const buffer = await response.arrayBuffer();
+      geoData = await shp(buffer);
+      if (Array.isArray(geoData)) {
+        geoData = { type: 'FeatureCollection', features: geoData.flatMap(g => g.features) };
+      }
+    }
+
+    if (!geoData || (!geoData.type && !geoData.features)) {
+      throw new Error('Not valid geographical data');
     }
 
     // Normalize
-    const geoData = (data.type === 'Feature') ? { type: 'FeatureCollection', features: [data] } : data;
+    const normalizedData = (geoData.type === 'Feature') ? { type: 'FeatureCollection', features: [geoData] } : geoData;
 
     // Attempt to extract filename from URL
     let name = 'Remote Data';
@@ -1325,8 +1394,8 @@ async function fetchFromUrl() {
       name = u.pathname.split('/').pop() || 'remote-data';
     } catch(e) {}
 
-    addLayer(name, geoData);
-    showToast('✓ Data loaded from URL', 'success');
+    addLayer(name, normalizedData);
+    showToast(`✓ Data loaded from ${ext.toUpperCase() || 'URL'}`, 'success');
     urlInput.value = ''; // Clear input on success
   } catch (err) {
     showToast('Fetch failed: ' + err.message, 'error');
