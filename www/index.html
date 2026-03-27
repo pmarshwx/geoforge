@@ -786,6 +786,41 @@
     gap: 4px;
   }
   .stat-badge b { color: var(--accent); }
+
+  /* Attribute Manager Styling */
+  .attr-list {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .attr-item {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 6px 0;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .attr-item:last-child { border-bottom: none; }
+  .attr-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attr-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--accent3);
+    padding: 4px 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .attr-input:focus { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -890,6 +925,17 @@
             <div id="featureStats" class="stats-row"></div>
           </div>
           <div class="feature-list" id="featureList"></div>
+        </div>
+      </div>
+
+      <!-- Attribute Manager -->
+      <div class="card" id="attrManagerCard">
+        <div class="card-header">
+          <span class="card-title">Rename Attributes</span>
+          <button class="btn-color-confirm" style="font-size:10px;padding:2px 8px" onclick="applyAttributeRenames()">Apply</button>
+        </div>
+        <div class="card-body" style="padding:10px 12px">
+          <div id="attrList" class="attr-list"></div>
         </div>
       </div>
 
@@ -1193,8 +1239,14 @@ function addLayer(name, data) {
     name: name,
     data: data,
     visible: true,
+    attributeMap: {}, // Store { originalKey: renamedKey }
     leafletGroup: L.featureGroup()
   };
+  
+  // Initialize attribute map
+  const keys = collectKeys(data.features);
+  keys.forEach(k => layer.attributeMap[k] = k);
+
   layersData.push(layer);
   activeLayerId = layer.id;
   
@@ -1258,13 +1310,13 @@ function selectLayer(id) {
   featureFilterText = "";
   const searchInput = document.getElementById('featureSearch');
   if (searchInput) searchInput.value = "";
-  
+
   updateLayersManager();
   renderFeatureList();
   updateFeatureStats();
+  updateAttributeManager();
   renderPropsPanel(-1); // Clear props
 }
-
 function toggleLayerVisibility(id) {
   const layer = layersData.find(l => l.id === id);
   if (!layer) return;
@@ -1316,6 +1368,7 @@ function initUI() {
 
   renderFeatureList();
   updateFeatureStats();
+  updateAttributeManager();
 }
 
 // ════════════════════════════════════════════════
@@ -1461,6 +1514,40 @@ function updateFeatureStats() {
   `;
 }
 
+function updateAttributeManager() {
+  const active = getActiveLayer();
+  const list = document.getElementById('attrList');
+  if (!active || !list) return;
+
+  const keys = Object.keys(active.attributeMap);
+  list.innerHTML = '';
+
+  keys.forEach(k => {
+    const item = document.createElement('div');
+    item.className = 'attr-item';
+    item.innerHTML = `
+      <div class="attr-label" title="${escapeHtml(k)}">${escapeHtml(k)}</div>
+      <input type="text" class="attr-input" data-key="${escapeHtml(k)}" value="${escapeHtml(active.attributeMap[k])}">
+    `;
+    list.appendChild(item);
+  });
+}
+
+function applyAttributeRenames() {
+  const active = getActiveLayer();
+  if (!active) return;
+
+  const inputs = document.querySelectorAll('#attrList .attr-input');
+  inputs.forEach(input => {
+    const originalKey = input.dataset.key;
+    const newKey = input.value.trim() || originalKey;
+    active.attributeMap[originalKey] = newKey;
+  });
+
+  showToast('✓ Attribute renames applied', 'success');
+  renderPropsPanel(selectedIdx);
+}
+
 function renderFeatureList() {
   const active = getActiveLayer();
   const list = document.getElementById('featureList');
@@ -1556,7 +1643,7 @@ function renderPropsPanel(idx) {
   entries.forEach(([k, v]) => {
     const tr = document.createElement('tr');
     const tdKey = document.createElement('td');
-    tdKey.textContent = k;
+    tdKey.textContent = active.attributeMap[k] || k; // Use renamed key
     const tdVal = document.createElement('td');
 
     if (isColorKey(k, v)) {
@@ -1802,15 +1889,17 @@ function buildKML() {
 
     const name = p.LABEL2 || p.name || p.NAME || p.label || p.LABEL || ('Feature ' + (fi+1));
     
-    // Extended data for ALL properties
-    const extData = Object.entries(p).map(([k, v]) =>
-      `      <Data name="${escapeXml(k)}"><value>${escapeXml(String(v))}</value></Data>`
-    ).join('\n');
+    // Extended data for ALL properties (using renamed keys)
+    const extData = Object.entries(p).map(([k, v]) => {
+      const renamed = active.attributeMap[k] || k;
+      return `      <Data name="${escapeXml(renamed)}"><value>${escapeXml(String(v))}</value></Data>`;
+    }).join('\n');
 
-    // Description table
-    const descRows = Object.entries(p).map(([k,v]) =>
-      `<tr><td><b>${escapeHtml(k)}</b></td><td>${escapeHtml(String(v))}</td></tr>`
-    ).join('');
+    // Description table (using renamed keys)
+    const descRows = Object.entries(p).map(([k,v]) => {
+      const renamed = active.attributeMap[k] || k;
+      return `<tr><td><b>${escapeHtml(renamed)}</b></td><td>${escapeHtml(String(v))}</td></tr>`;
+    }).join('');
     const desc = `<![CDATA[<table>${descRows}</table>]]>`;
 
     const geomKml = geomToKML(f.geometry);
@@ -1920,7 +2009,7 @@ async function exportShapefile() {
 
     // Build DBF fields from all property keys
     const allKeys = collectKeys(features);
-    const fields = buildDbfFields(allKeys, features);
+    const fields = buildDbfFields(allKeys, features, active.attributeMap);
 
     const shpBuf = buildShp(records, shapeType);
     const shxBuf = buildShx(records, shapeType);
@@ -2079,7 +2168,7 @@ function collectKeys(features) {
   return Array.from(keys);
 }
 
-function buildDbfFields(allKeys, features) {
+function buildDbfFields(allKeys, features, attrMap = {}) {
   return allKeys.map(k => {
     // Determine type
     const vals = features.map(f => f.properties && f.properties[k] != null ? f.properties[k] : null).filter(v => v !== null);
@@ -2091,7 +2180,9 @@ function buildDbfFields(allKeys, features) {
         type = 'N'; length = 18;
       }
     }
-    const name = k.substring(0, 10).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+    
+    const targetName = attrMap[k] || k;
+    const name = targetName.substring(0, 10).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
     return { name, type, length, decimals: type === 'N' && !vals.every(v => Number.isInteger(v)) ? 6 : 0, origKey: k };
   });
 }
