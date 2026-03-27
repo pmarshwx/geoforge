@@ -821,6 +821,58 @@
     transition: border-color 0.2s;
   }
   .attr-input:focus { border-color: var(--accent); }
+
+  /* Export Name Styling */
+  .export-name-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .export-name-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.5px;
+  }
+  .export-filename-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--accent);
+    padding: 4px 10px;
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color 0.2s;
+    min-width: 200px;
+  }
+  .export-filename-input:focus {
+    border-color: var(--accent);
+    background: rgba(0,229,255,0.03);
+  }
+
+  .export-merge-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    padding-left: 20px;
+    border-left: 1px solid var(--border);
+  }
+  .export-merge-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'Syne', sans-serif;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .export-merge-checkbox {
+    accent-color: var(--accent);
+    cursor: pointer;
+    width: 14px;
+    height: 14px;
+  }
 </style>
 </head>
 <body>
@@ -958,7 +1010,15 @@
   <div class="export-section" id="exportSection" style="display:none">
     <div class="card-header">
       <span class="card-title">Export</span>
-      <span style="font-size:12px;color:var(--text-dim)" id="fileName"></span>
+      <div class="export-name-group">
+        <span class="export-name-label">OUTPUT FILENAME:</span>
+        <input type="text" id="exportFileNameInput" class="export-filename-input" placeholder="Enter filename..." oninput="baseFileName = this.value">
+        
+        <div class="export-merge-group">
+          <input type="checkbox" id="mergeLayersToggle" class="export-merge-checkbox">
+          <label for="mergeLayersToggle" class="export-merge-label">MERGE ALL VISIBLE LAYERS</label>
+        </div>
+      </div>
     </div>
     <div class="export-grid">
       <div class="export-option">
@@ -1007,6 +1067,47 @@ let featureFilterText = "";
 // Helper to get active layer
 function getActiveLayer() {
   return layersData.find(l => l.id === activeLayerId);
+}
+
+// Helper to get merged or active data for export
+function getExportData() {
+  const mergeToggle = document.getElementById('mergeLayersToggle');
+  const shouldMerge = mergeToggle && mergeToggle.checked;
+
+  if (shouldMerge) {
+    const visibleLayers = layersData.filter(l => l.visible);
+    if (visibleLayers.length === 0) {
+      showToast('No visible layers to export', 'error');
+      return null;
+    }
+
+    const mergedFeatures = [];
+    const mergedAttrMap = {};
+    visibleLayers.forEach(l => {
+      mergedFeatures.push(...l.data.features);
+      // Merge attribute maps
+      Object.assign(mergedAttrMap, l.attributeMap);
+    });
+
+    // Active layer's renames take priority if there's overlap
+    const active = getActiveLayer();
+    if (active) Object.assign(mergedAttrMap, active.attributeMap);
+
+    return {
+      features: mergedFeatures,
+      attributeMap: mergedAttrMap
+    };
+  } else {
+    const active = getActiveLayer();
+    if (!active) {
+      showToast('No active layer to export', 'error');
+      return null;
+    }
+    return {
+      features: active.data.features,
+      attributeMap: active.attributeMap
+    };
+  }
 }
 
 // ════════════════════════════════════════════════
@@ -1299,8 +1400,10 @@ function updateLayersManager() {
   
   // Set export filename based on active layer
   if (active) {
-    baseFileName = active.name.replace(/\.(geojson|json)$/i, '');
-    document.getElementById('fileName').textContent = active.name;
+    const name = active.name.replace(/\.(geojson|json)$/i, '');
+    baseFileName = name;
+    const nameInput = document.getElementById('exportFileNameInput');
+    if (nameInput) nameInput.value = name;
   }
 }
 
@@ -1836,10 +1939,11 @@ function colorWithOpacity(hex, opacity) {
 }
 
 function buildKML() {
-  const active = getActiveLayer();
-  if (!active) return '';
+  const exportData = getExportData();
+  if (!exportData) return '';
   
-  const features = active.data.features;
+  const features = exportData.features;
+  const attrMap = exportData.attributeMap;
 
   // Build unique styles
   const styleMap = {};
@@ -1891,13 +1995,13 @@ function buildKML() {
     
     // Extended data for ALL properties (using renamed keys)
     const extData = Object.entries(p).map(([k, v]) => {
-      const renamed = active.attributeMap[k] || k;
+      const renamed = attrMap[k] || k;
       return `      <Data name="${escapeXml(renamed)}"><value>${escapeXml(String(v))}</value></Data>`;
     }).join('\n');
 
     // Description table (using renamed keys)
     const descRows = Object.entries(p).map(([k,v]) => {
-      const renamed = active.attributeMap[k] || k;
+      const renamed = attrMap[k] || k;
       return `<tr><td><b>${escapeHtml(renamed)}</b></td><td>${escapeHtml(String(v))}</td></tr>`;
     }).join('');
     const desc = `<![CDATA[<table>${descRows}</table>]]>`;
@@ -1987,11 +2091,11 @@ async function exportKMZ() {
 //  SHAPEFILE EXPORT (pure browser, no external lib)
 // ════════════════════════════════════════════════
 async function exportShapefile() {
-  const active = getActiveLayer();
-  if (!active) return;
+  const exportData = getExportData();
+  if (!exportData) return;
   
   try {
-    const features = active.data.features;
+    const features = exportData.features;
     if (features.length === 0) { showToast('No features to export', 'error'); return; }
 
     // Determine dominant geometry type (flatten Multi)
@@ -2009,7 +2113,7 @@ async function exportShapefile() {
 
     // Build DBF fields from all property keys
     const allKeys = collectKeys(features);
-    const fields = buildDbfFields(allKeys, features, active.attributeMap);
+    const fields = buildDbfFields(allKeys, features, exportData.attributeMap);
 
     const shpBuf = buildShp(records, shapeType);
     const shxBuf = buildShx(records, shapeType);
