@@ -696,6 +696,56 @@
     background: rgba(0,229,255,0.08) !important;
     color: var(--accent) !important;
   }
+
+  /* Layers Manager Styling */
+  .layers-list {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .layer-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .layer-item:hover { border-color: var(--text-muted); }
+  .layer-item.active {
+    border-color: var(--accent);
+    background: rgba(0,229,255,0.05);
+  }
+  .layer-item-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .layer-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .layer-action-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 2px;
+    transition: color 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .layer-action-btn:hover { color: var(--text); }
+  .layer-action-btn.toggle-off { color: var(--text-muted); }
+  .layer-action-btn.btn-remove:hover { color: #ff4444; }
 </style>
 </head>
 <body>
@@ -778,6 +828,17 @@
     </div>
 
     <div class="sidebar">
+      <!-- Layers Manager -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Layers Manager</span>
+          <span style="font-size:11px;color:var(--text-dim)">ACTIVE: <span id="activeLayerName" style="color:var(--accent)">NONE</span></span>
+        </div>
+        <div class="card-body" style="padding:10px 12px">
+          <div class="layers-list" id="layersList"></div>
+        </div>
+      </div>
+
       <!-- Feature List -->
       <div class="card">
         <div class="card-header">
@@ -846,6 +907,17 @@
 // ════════════════════════════════════════════════
 //  STATE
 // ════════════════════════════════════════════════
+let layersData = []; // Array of { id, name, data, leafletGroup, visible }
+let activeLayerId = null;
+let mapInstance = null;
+let selectedIdx = -1;
+let baseFileName = 'export';
+
+// Helper to get active layer
+function getActiveLayer() {
+  return layersData.find(l => l.id === activeLayerId);
+}
+
 // ════════════════════════════════════════════════
 //  SPC LAYERS
 // ════════════════════════════════════════════════
@@ -952,12 +1024,6 @@ const SPC_LAYERS = [
   { name: "Day 8 FireWX WindRH Probabilitic Layered GeoJSON", url: "https://www.spc.noaa.gov/products/exper/fire_wx/day8fw_windrhprob.lyr.geojson" }
 ];
 
-let geoData = null;
-let mapInstance = null;
-let selectedIdx = -1;
-let baseFileName = 'export';
-let leafletLayers = [];
-
 // ════════════════════════════════════════════════
 //  DROP / FILE HANDLING
 // ════════════════════════════════════════════════
@@ -1017,21 +1083,20 @@ function readFile(file) {
     showToast('Please provide a .geojson or .json file', 'error');
     return;
   }
-  baseFileName = file.name.replace(/\.(geojson|json)$/i, '');
-  document.getElementById('fileName').textContent = file.name;
+  const name = file.name;
 
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      geoData = JSON.parse(e.target.result);
-      if (!geoData.type || (geoData.type !== 'FeatureCollection' && geoData.type !== 'Feature')) {
+      let data = JSON.parse(e.target.result);
+      if (!data.type || (data.type !== 'FeatureCollection' && data.type !== 'Feature')) {
         throw new Error('Not a valid GeoJSON');
       }
       // Normalize to FeatureCollection
-      if (geoData.type === 'Feature') {
-        geoData = { type: 'FeatureCollection', features: [geoData] };
+      if (data.type === 'Feature') {
+        data = { type: 'FeatureCollection', features: [data] };
       }
-      initUI();
+      addLayer(name, data);
     } catch (err) {
       showToast('Invalid GeoJSON: ' + err.message, 'error');
     }
@@ -1058,23 +1123,17 @@ async function fetchFromUrl() {
       throw new Error('Not a valid GeoJSON');
     }
 
-    geoData = data;
-    if (geoData.type === 'Feature') {
-      geoData = { type: 'FeatureCollection', features: [geoData] };
-    }
+    // Normalize
+    const geoData = (data.type === 'Feature') ? { type: 'FeatureCollection', features: [data] } : data;
 
     // Attempt to extract filename from URL
+    let name = 'Remote Data';
     try {
       const u = new URL(url);
-      const name = u.pathname.split('/').pop() || 'remote-data';
-      baseFileName = name.replace(/\.(geojson|json)$/i, '');
-      document.getElementById('fileName').textContent = name;
-    } catch(e) {
-      baseFileName = 'remote-data';
-      document.getElementById('fileName').textContent = 'Remote Data';
-    }
+      name = u.pathname.split('/').pop() || 'remote-data';
+    } catch(e) {}
 
-    initUI();
+    addLayer(name, geoData);
     showToast('✓ Data loaded from URL', 'success');
     urlInput.value = ''; // Clear input on success
   } catch (err) {
@@ -1083,17 +1142,128 @@ async function fetchFromUrl() {
   }
 }
 
+function addLayer(name, data) {
+  const layer = {
+    id: 'layer_' + Date.now(),
+    name: name,
+    data: data,
+    visible: true,
+    leafletGroup: L.featureGroup()
+  };
+  layersData.push(layer);
+  activeLayerId = layer.id;
+  
+  initUI();
+  renderMap();
+  updateLayersManager();
+}
+
+function updateLayersManager() {
+  const list = document.getElementById('layersList');
+  list.innerHTML = '';
+
+  layersData.forEach(layer => {
+    const item = document.createElement('div');
+    item.className = 'layer-item' + (layer.id === activeLayerId ? ' active' : '');
+    item.onclick = () => selectLayer(layer.id);
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'layer-item-name';
+    nameEl.textContent = layer.name;
+
+    const actions = document.createElement('div');
+    actions.className = 'layer-actions';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'layer-action-btn' + (layer.visible ? '' : ' toggle-off');
+    toggleBtn.innerHTML = layer.visible ? '👁️' : '👁️‍🗨️';
+    toggleBtn.onclick = (e) => {
+      e.stopPropagation();
+      toggleLayerVisibility(layer.id);
+    };
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'layer-action-btn btn-remove';
+    removeBtn.innerHTML = '🗑️';
+    removeBtn.onclick = (e) => {
+      e.stopPropagation();
+      removeLayer(layer.id);
+    };
+
+    actions.appendChild(toggleBtn);
+    actions.appendChild(removeBtn);
+    item.appendChild(nameEl);
+    item.appendChild(actions);
+    list.appendChild(item);
+  });
+
+  const active = getActiveLayer();
+  document.getElementById('activeLayerName').textContent = active ? active.name : 'NONE';
+  
+  // Set export filename based on active layer
+  if (active) {
+    baseFileName = active.name.replace(/\.(geojson|json)$/i, '');
+    document.getElementById('fileName').textContent = active.name;
+  }
+}
+
+function selectLayer(id) {
+  activeLayerId = id;
+  selectedIdx = -1;
+  updateLayersManager();
+  renderFeatureList();
+  renderPropsPanel(-1); // Clear props
+}
+
+function toggleLayerVisibility(id) {
+  const layer = layersData.find(l => l.id === id);
+  if (!layer) return;
+  layer.visible = !layer.visible;
+  
+  if (layer.visible) {
+    mapInstance.addLayer(layer.leafletGroup);
+  } else {
+    mapInstance.removeLayer(layer.leafletGroup);
+  }
+  updateLayersManager();
+}
+
+function removeLayer(id) {
+  const idx = layersData.findIndex(l => l.id === id);
+  if (idx === -1) return;
+  
+  const layer = layersData[idx];
+  mapInstance.removeLayer(layer.leafletGroup);
+  layersData.splice(idx, 1);
+  
+  if (activeLayerId === id) {
+    activeLayerId = layersData.length > 0 ? layersData[0].id : null;
+    selectedIdx = -1;
+  }
+  
+  if (layersData.length === 0) {
+    document.getElementById('mainGrid').style.display = 'none';
+    document.getElementById('exportSection').style.display = 'none';
+  } else {
+    updateLayersManager();
+    renderFeatureList();
+    renderPropsPanel(-1);
+  }
+}
+
 function initUI() {
+  const active = getActiveLayer();
+  if (!active) return;
+
   document.getElementById('mainGrid').style.display = 'grid';
   document.getElementById('exportSection').style.display = '';
   document.getElementById('btnKml').disabled = false;
   document.getElementById('btnKmz').disabled = false;
   document.getElementById('btnShp').disabled = false;
 
-  const count = geoData.features.length;
+  const count = active.data.features.length;
   document.getElementById('featureCount').textContent = count + ' feature' + (count !== 1 ? 's' : '');
 
-  renderMap();
   renderFeatureList();
 }
 
@@ -1150,13 +1320,37 @@ function renderMap() {
     .addTo(mapInstance);
   }
 
-  // Clear existing layers
-  leafletLayers.forEach(l => mapInstance.removeLayer(l));
-  leafletLayers = [];
+  // Handle all layers
+  const allBounds = [];
+  
+  layersData.forEach(layer => {
+    if (layer.leafletGroup.getLayers().length === 0) {
+      populateLeafletGroup(layer);
+    }
+    
+    if (layer.visible && !mapInstance.hasLayer(layer.leafletGroup)) {
+      layer.leafletGroup.addTo(mapInstance);
+    }
 
-  const bounds = [];
+    if (layer.visible) {
+      try {
+        const b = layer.leafletGroup.getBounds();
+        if (b.isValid()) allBounds.push(b);
+      } catch(e) {}
+    }
+  });
 
-  geoData.features.forEach((feature, idx) => {
+  // Fit bounds to ALL visible layers
+  if (allBounds.length) {
+    let combined = allBounds[0];
+    allBounds.forEach(b => { combined = combined.extend(b); });
+    mapInstance.fitBounds(combined, { padding: [20, 20] });
+  }
+}
+
+function populateLeafletGroup(layerObj) {
+  const features = layerObj.data.features;
+  features.forEach((feature, idx) => {
     const props = feature.properties || {};
     const fillColor = props.fill || props['fill-color'] || props.fillColor || '#3388ff';
     const strokeColor = props.stroke || props['stroke-color'] || props.strokeColor || '#3388ff';
@@ -1164,7 +1358,7 @@ function renderMap() {
     const strokeOpacity = props['stroke-opacity'] != null ? props['stroke-opacity'] : (props.strokeOpacity != null ? props.strokeOpacity : 1);
     const strokeWidth = props['stroke-width'] != null ? props['stroke-width'] : (props.strokeWidth != null ? props.strokeWidth : 2);
 
-    const layer = L.geoJSON(feature, {
+    const lLayer = L.geoJSON(feature, {
       style: {
         color: strokeColor,
         weight: strokeWidth,
@@ -1182,28 +1376,23 @@ function renderMap() {
       })
     });
 
-    layer.on('click', () => selectFeature(idx));
-    layer.addTo(mapInstance);
-    leafletLayers.push(layer);
-
-    try {
-      const b = layer.getBounds();
-      if (b.isValid()) bounds.push(b);
-    } catch(e) {}
+    lLayer.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      selectLayer(layerObj.id);
+      selectFeature(idx);
+    });
+    lLayer.addTo(layerObj.leafletGroup);
   });
-
-  if (bounds.length) {
-    let combined = bounds[0];
-    bounds.forEach(b => { combined = combined.extend(b); });
-    mapInstance.fitBounds(combined, { padding: [20, 20] });
-  }
 }
 
 function renderFeatureList() {
+  const active = getActiveLayer();
   const list = document.getElementById('featureList');
   list.innerHTML = '';
 
-  geoData.features.forEach((feature, idx) => {
+  if (!active) return;
+
+  active.data.features.forEach((feature, idx) => {
     const props = feature.properties || {};
     const label = props.LABEL2 || props.name || props.NAME || props.label || props.LABEL || ('Feature ' + (idx + 1));
     const fillColor = props.fill || props.fillColor || props['fill-color'] || '#888';
@@ -1229,6 +1418,8 @@ function isColorKey(k, v) {
 
 function selectFeature(idx) {
   selectedIdx = idx;
+  const active = getActiveLayer();
+  if (!active) return;
 
   document.querySelectorAll('.feature-item').forEach(el => {
     el.classList.toggle('selected', parseInt(el.dataset.idx) === idx);
@@ -1238,16 +1429,28 @@ function selectFeature(idx) {
 
   // Zoom to feature
   try {
-    const layer = leafletLayers[idx];
-    if (layer && layer.getBounds) {
-      const b = layer.getBounds();
+    const layers = active.leafletGroup.getLayers();
+    const l = layers[idx];
+    if (l && l.getBounds) {
+      const b = l.getBounds();
       if (b.isValid()) mapInstance.fitBounds(b, { padding: [40, 40] });
+    } else if (l && l.getLatLng) {
+      mapInstance.setView(l.getLatLng(), 14);
     }
   } catch(e) {}
 }
 
 function renderPropsPanel(idx) {
-  const props = (geoData.features[idx].properties) || {};
+  if (idx === -1) {
+    document.getElementById('propsContent').innerHTML = '<div class="empty-state"><p>Click a feature on the map or in the list to inspect its properties</p></div>';
+    document.getElementById('selectedLabel').textContent = '';
+    return;
+  }
+  
+  const active = getActiveLayer();
+  if (!active) return;
+
+  const props = (active.data.features[idx].properties) || {};
   const label = props.LABEL2 || props.name || props.label || ('Feature ' + (idx + 1));
   document.getElementById('selectedLabel').textContent = label;
 
@@ -1366,12 +1569,16 @@ function buildColorEditor(featureIdx, propKey, currentColor, onDone) {
       textInput.classList.add('invalid');
       return;
     }
-    geoData.features[featureIdx].properties[propKey] = raw;
+    
+    const active = getActiveLayer();
+    if (!active) return;
+    
+    active.data.features[featureIdx].properties[propKey] = raw;
     refreshLayerStyle(featureIdx);
     // Update dot in feature list
     const dotEl = document.querySelector('.feature-item[data-idx="' + featureIdx + '"] .f-dot');
     if (dotEl) {
-      const p = geoData.features[featureIdx].properties;
+      const p = active.data.features[featureIdx].properties;
       dotEl.style.background = p.fill || p.fillColor || p['fill-color'] || '#888';
     }
     showToast('Updated ' + propKey + ' to ' + raw, 'success');
@@ -1396,7 +1603,10 @@ function buildColorEditor(featureIdx, propKey, currentColor, onDone) {
 }
 
 function refreshLayerStyle(idx) {
-  const props = geoData.features[idx].properties || {};
+  const active = getActiveLayer();
+  if (!active) return;
+  
+  const props = active.data.features[idx].properties || {};
   const fillColor = props.fill || props['fill-color'] || props.fillColor || '#3388ff';
   const strokeColor = props.stroke || props['stroke-color'] || props.strokeColor || '#3388ff';
   const fillOpacity = props['fill-opacity'] != null ? props['fill-opacity'] : (props.fillOpacity != null ? props.fillOpacity : 0.4);
@@ -1404,12 +1614,13 @@ function refreshLayerStyle(idx) {
   const strokeWidth = props['stroke-width'] != null ? props['stroke-width'] : (props.strokeWidth != null ? props.strokeWidth : 2);
   const style = { color: strokeColor, weight: strokeWidth, opacity: strokeOpacity, fillColor, fillOpacity };
 
-  const layer = leafletLayers[idx];
-  if (!layer) return;
-  if (layer.setStyle) {
-    layer.setStyle(style);
-  } else if (layer.eachLayer) {
-    layer.eachLayer(l => { if (l.setStyle) l.setStyle(style); });
+  const layers = active.leafletGroup.getLayers();
+  const l = layers[idx];
+  if (!l) return;
+  if (l.setStyle) {
+    l.setStyle(style);
+  } else if (l.eachLayer) {
+    l.eachLayer(inner => { if (inner.setStyle) inner.setStyle(style); });
   }
 }
 
@@ -1448,7 +1659,10 @@ function colorWithOpacity(hex, opacity) {
 }
 
 function buildKML() {
-  const features = geoData.features;
+  const active = getActiveLayer();
+  if (!active) return '';
+  
+  const features = active.data.features;
 
   // Build unique styles
   const styleMap = {};
@@ -1566,7 +1780,7 @@ function polygonToKML(rings) {
 }
 
 async function exportKML() {
-  if (!geoData) return;
+  if (layersData.length === 0) return;
   try {
     const kml = buildKML();
     download(kml, baseFileName + '.kml', 'application/vnd.google-earth.kml+xml');
@@ -1577,7 +1791,7 @@ async function exportKML() {
 }
 
 async function exportKMZ() {
-  if (!geoData) return;
+  if (layersData.length === 0) return;
   try {
     const kml = buildKML();
     const zip = new JSZip();
@@ -1594,9 +1808,11 @@ async function exportKMZ() {
 //  SHAPEFILE EXPORT (pure browser, no external lib)
 // ════════════════════════════════════════════════
 async function exportShapefile() {
-  if (!geoData) return;
+  const active = getActiveLayer();
+  if (!active) return;
+  
   try {
-    const features = geoData.features;
+    const features = active.data.features;
     if (features.length === 0) { showToast('No features to export', 'error'); return; }
 
     // Determine dominant geometry type (flatten Multi)
