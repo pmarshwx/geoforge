@@ -976,6 +976,10 @@
         <div class="card-body" style="padding:10px 12px">
           <div class="filter-container">
             <input type="text" id="featureSearch" class="feature-search" placeholder="Search features by name or property..." oninput="onFeatureSearch(this.value)">
+            <div style="font-size: 9px; color: var(--text-muted); margin-top: -6px; margin-left: 2px; line-height: 1.4;">
+              Tip: Use <b>key=val1,val2;key2=val3</b> for complex filtering<br>
+              (e.g., <i>ST=OK,TX;Risk=High</i>)
+            </div>
             <div id="featureStats" class="stats-row"></div>
           </div>
           <div class="feature-list" id="featureList"></div>
@@ -1410,7 +1414,8 @@ function addLayer(name, data) {
     data: data,
     visible: true,
     attributeMap: {}, // Store { originalKey: renamedKey }
-    leafletGroup: L.featureGroup()
+    leafletGroup: L.featureGroup(),
+    featureLayers: [] // Sync with data.features
   };
   
   // Initialize attribute map
@@ -1626,6 +1631,8 @@ function renderMap() {
 
 function populateLeafletGroup(layerObj) {
   const features = layerObj.data.features;
+  layerObj.featureLayers = []; // Clear and rebuild
+  
   features.forEach((feature, idx) => {
     const props = feature.properties || {};
     const fillColor = props.fill || props['fill-color'] || props.fillColor || '#3388ff';
@@ -1657,6 +1664,8 @@ function populateLeafletGroup(layerObj) {
       selectLayer(layerObj.id);
       selectFeature(idx);
     });
+    
+    layerObj.featureLayers.push(lLayer);
     lLayer.addTo(layerObj.leafletGroup);
   });
 }
@@ -1728,16 +1737,65 @@ function renderFeatureList() {
   if (!active) return;
 
   let shownCount = 0;
+
   active.data.features.forEach((feature, idx) => {
     const props = feature.properties || {};
     const label = props.LABEL2 || props.name || props.NAME || props.label || props.LABEL || ('Feature ' + (idx + 1));
     
     // Filter logic
+    let matches = true;
     if (featureFilterText) {
-      const matchLabel = String(label).toLowerCase().includes(featureFilterText);
-      const matchProps = Object.values(props).some(v => String(v).toLowerCase().includes(featureFilterText));
-      if (!matchLabel && !matchProps) return;
+      if (featureFilterText.includes('=')) {
+        // Complex Multi-Property Filter (key=val1,val2;key2=val3)
+        const segments = featureFilterText.split(';').filter(s => s.trim().length > 0);
+        
+        // Feature must match EVERY valid segment (AND logic)
+        for (const segment of segments) {
+          if (!segment.includes('=')) continue; // Skip malformed segments
+          
+          const [searchKey, searchValuesRaw] = segment.split('=').map(s => s.trim().toLowerCase());
+          if (!searchKey || !searchValuesRaw) { matches = false; break; }
+          
+          // Values within a segment are OR logic
+          const targetValues = searchValuesRaw.split(',').map(v => v.trim()).filter(v => v.length > 0);
+          
+          // Find original property key
+          const originalKey = Object.keys(active.attributeMap).find(k => 
+            k.toLowerCase() === searchKey || 
+            (active.attributeMap[k] && active.attributeMap[k].toLowerCase() === searchKey)
+          );
+          
+          if (!originalKey) {
+            matches = false;
+            break;
+          }
+
+          const propValue = String(props[originalKey] || '').toLowerCase();
+          // Feature matches segment if its value is in the targetValues list
+          if (!targetValues.includes(propValue)) {
+            matches = false;
+            break;
+          }
+        }
+      } else {
+        // Fuzzy Search (original logic)
+        const matchLabel = String(label).toLowerCase().includes(featureFilterText);
+        const matchProps = Object.values(props).some(v => String(v).toLowerCase().includes(featureFilterText));
+        matches = matchLabel || matchProps;
+      }
     }
+
+    // Map filtering logic: toggle layer presence in the group using persistent array
+    const l = active.featureLayers[idx];
+    if (l) {
+      if (matches) {
+        if (!active.leafletGroup.hasLayer(l)) active.leafletGroup.addLayer(l);
+      } else {
+        if (active.leafletGroup.hasLayer(l)) active.leafletGroup.removeLayer(l);
+      }
+    }
+
+    if (!matches) return;
 
     shownCount++;
     const fillColor = props.fill || props.fillColor || props['fill-color'] || '#888';
@@ -1778,8 +1836,7 @@ function selectFeature(idx) {
 
   // Zoom to feature
   try {
-    const layers = active.leafletGroup.getLayers();
-    const l = layers[idx];
+    const l = active.featureLayers[idx];
     if (l && l.getBounds) {
       const b = l.getBounds();
       if (b.isValid()) mapInstance.fitBounds(b, { padding: [40, 40] });
@@ -1963,8 +2020,7 @@ function refreshLayerStyle(idx) {
   const strokeWidth = props['stroke-width'] != null ? props['stroke-width'] : (props.strokeWidth != null ? props.strokeWidth : 2);
   const style = { color: strokeColor, weight: strokeWidth, opacity: strokeOpacity, fillColor, fillOpacity };
 
-  const layers = active.leafletGroup.getLayers();
-  const l = layers[idx];
+  const l = active.featureLayers[idx];
   if (!l) return;
   if (l.setStyle) {
     l.setStyle(style);
